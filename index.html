@@ -34,6 +34,13 @@
     .btn-healthy:hover {
       background: linear-gradient(135deg, #22c55e, #16a34a);
     }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.35); }
+      50% { box-shadow: 0 0 18px 2px rgba(251, 191, 36, 0.45); }
+    }
+    .reward-ready {
+      animation: pulseGlow 2s infinite;
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col overflow-x-hidden">
@@ -109,6 +116,56 @@
     </div>
   </section>
 
+  <!-- Tarjeta de Sellos Digital -->
+  <section class="max-w-7xl w-full mx-auto px-4 pb-6">
+    <div id="cardSellos" class="card-surface rounded-2xl p-5 sm:p-6 border border-amber-400/30 bg-gradient-to-r from-[#133222] via-[#102b1d] to-[#1f1a10]">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
+        <div class="space-y-1.5 max-w-xl">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-[11px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-400 text-zinc-950">
+              🎁 Tarjeta de Sellos Digital
+            </span>
+            <span id="badgeContadorSellos" class="text-xs font-bold text-amber-300">
+              0 de 5 sellos acumulados
+            </span>
+          </div>
+          <h2 class="text-lg sm:text-xl font-black text-white">
+            Junta 5 pedidos por la web y llévate <span class="text-amber-300">1 Café Americano 12 oz o Jugo Natural 12 oz GRATIS</span>
+          </h2>
+          <p id="textoEstadoSellos" class="text-xs text-emerald-100/80 leading-relaxed">
+            Cada pedido que envías desde este celular suma <strong>1 sello automático</strong> (válido en órdenes desde $3.00).
+          </p>
+        </div>
+
+        <div class="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+          <div id="gridSellos" class="flex items-center gap-2 sm:gap-2.5" aria-label="Progreso de sellos"></div>
+
+          <div id="accionesPremioSellos" class="flex flex-col gap-1.5 shrink-0">
+            <button
+              id="btnCanjearPremio"
+              type="button"
+              class="hidden px-4 py-2.5 rounded-xl text-xs font-black bg-amber-400 hover:bg-amber-300 text-zinc-950 shadow-lg transition"
+            >
+              🎉 Agregar mi bebida GRATIS al pedido
+            </button>
+            <select
+              id="selectPremioSello"
+              class="hidden px-3 py-2 rounded-xl bg-[#071810] border border-amber-400/40 text-xs text-amber-100 font-semibold"
+            >
+              <option value="Café Americano 12 oz (Premio 5 Sellos)">Premio: Café Americano 12 oz ($0.00)</option>
+              <option value="Café con Leche 12 oz (Premio 5 Sellos)">Premio: Café con Leche 12 oz ($0.00)</option>
+              <option value="Jugo Natural 12 oz (Premio 5 Sellos)">Premio: Jugo Natural 12 oz ($0.00)</option>
+              <option value="Bebida Refrescante Voltaje 12 oz (Premio 5 Sellos)">Premio: Voltaje 12 oz ($0.00)</option>
+            </select>
+            <span id="hintSelloActual" class="text-[11px] text-emerald-200/75">
+              ✨ Envía tu pedido hoy para ganar tu 1.er sello
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- Contenido principal: Menú + Carrito -->
   <main class="max-w-7xl w-full mx-auto px-4 pb-16 grid lg:grid-cols-12 gap-8 flex-1">
     <!-- Columna izquierda: Filtros y tarjetas de productos -->
@@ -139,6 +196,12 @@
             <h2 class="text-xl font-black text-white">Tu Orden</h2>
           </div>
           <button id="btnLimpiarCarrito" type="button" class="text-xs text-emerald-200/70 hover:text-white underline">Vaciar</button>
+        </div>
+
+        <!-- Aviso dinámico de sello en esta orden -->
+        <div id="bannerSelloCarrito" class="rounded-xl px-3.5 py-2.5 bg-[#071810]/90 border border-amber-400/25 text-[11px] text-amber-200 flex items-center justify-between gap-2">
+          <span id="lblProgresoSelloCarrito">🎟️ Suma $3.00 o más para ganar +1 sello con esta orden</span>
+          <span id="miniPillSellos" class="font-black px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 shrink-0">0/5</span>
         </div>
 
         <!-- Lista de productos agregados -->
@@ -295,8 +358,148 @@
       const TARIFA_MEDIA = 2.00;
       const TARIFA_LEJANA = 3.00;
 
+      // Configuración Tarjeta de Sellos Digital
+      const STORAGE_KEY_SELLOS = 'hctb_sellos_v1';
+      const META_SELLOS = 5;
+      const MINIMO_PARA_SELLO = 3.00;
+
       let distanciaGPSKm = null;
       let enlacesGPS = null;
+
+      function cargarEstadoSellos() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY_SELLOS);
+          if (!raw) return { sellos: 0, totalPedidos: 0, ultimoCodigo: null };
+          const parsed = JSON.parse(raw);
+          return {
+            sellos: Math.max(0, Math.min(META_SELLOS, Number(parsed.sellos) || 0)),
+            totalPedidos: Math.max(0, Number(parsed.totalPedidos) || 0),
+            ultimoCodigo: parsed.ultimoCodigo || null
+          };
+        } catch {
+          return { sellos: 0, totalPedidos: 0, ultimoCodigo: null };
+        }
+      }
+
+      function guardarEstadoSellos(data) {
+        try {
+          localStorage.setItem(STORAGE_KEY_SELLOS, JSON.stringify(data));
+        } catch (e) {
+          console.warn('No se pudo guardar en localStorage:', e);
+        }
+      }
+
+      let estadoSellos = cargarEstadoSellos();
+
+      function generarCodigoVerificacion(sellosActuales, totalPedidos) {
+        const letras = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        let sufijo = '';
+        for (let i = 0; i < 4; i++) {
+          sufijo += letras.charAt(Math.floor(Math.random() * letras.length));
+        }
+        return `HCTB-${sellosActuales}S-${totalPedidos}-${sufijo}`;
+      }
+
+      function tienePremioEnCarrito() {
+        return carrito.some((item) => item.esPremioSello === true);
+      }
+
+      function renderTarjetaSellos() {
+        const gridSellos = document.getElementById('gridSellos');
+        const badgeContador = document.getElementById('badgeContadorSellos');
+        const textoEstado = document.getElementById('textoEstadoSellos');
+        const btnCanjear = document.getElementById('btnCanjearPremio');
+        const selectPremio = document.getElementById('selectPremioSello');
+        const hintSello = document.getElementById('hintSelloActual');
+        const cardSellos = document.getElementById('cardSellos');
+        const miniPill = document.getElementById('miniPillSellos');
+
+        const s = estadoSellos.sellos;
+        if (badgeContador) badgeContador.textContent = `${s} de ${META_SELLOS} sellos acumulados`;
+        if (miniPill) miniPill.textContent = `${s}/${META_SELLOS}`;
+
+        if (gridSellos) {
+          let html = '';
+          for (let i = 1; i <= META_SELLOS; i++) {
+            const lleno = i <= s;
+            const esUltimo = i === META_SELLOS;
+            if (lleno) {
+              html += `
+                <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-amber-400 text-zinc-950 font-black flex flex-col items-center justify-center shadow-md border-2 border-amber-200">
+                  <span class="text-base leading-none">${esUltimo ? '🎁' : '★'}</span>
+                  <span class="text-[9px] font-extrabold mt-0.5">#${i}</span>
+                </div>
+              `;
+            } else {
+              html += `
+                <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-[#071810]/90 text-emerald-100/50 font-bold flex flex-col items-center justify-center border border-dashed ${esUltimo ? 'border-amber-400/50 text-amber-300/80' : 'border-emerald-300/25'}">
+                  <span class="text-sm leading-none">${esUltimo ? '🎁' : i}</span>
+                  <span class="text-[8px] uppercase mt-0.5">${esUltimo ? 'Gratis' : 'Sello'}</span>
+                </div>
+              `;
+            }
+          }
+          gridSellos.innerHTML = html;
+        }
+
+        const premioDesbloqueado = s >= META_SELLOS;
+        const yaAgregado = tienePremioEnCarrito();
+
+        if (cardSellos) {
+          cardSellos.classList.toggle('reward-ready', premioDesbloqueado);
+        }
+
+        if (premioDesbloqueado) {
+          if (textoEstado) {
+            textoEstado.innerHTML = yaAgregado
+              ? '🎉 <strong>¡Tu bebida gratis ya está en tu orden!</strong> Al enviar tu pedido por WhatsApp se canjea y reinicia tu tarjeta.'
+              : '🎉 <strong>¡Completaste los 5 sellos!</strong> Elige tu bebida de regalo y agrégala gratis a tu orden de hoy.';
+          }
+          if (selectPremio) selectPremio.classList.toggle('hidden', yaAgregado);
+          if (btnCanjear) {
+            btnCanjear.classList.toggle('hidden', yaAgregado);
+            btnCanjear.textContent = '🎉 Agregar mi bebida GRATIS al pedido';
+          }
+          if (hintSello) {
+            hintSello.textContent = yaAgregado
+              ? '✅ Bebida gratis incluida en el carrito'
+              : '👆 Haz clic arriba para sumar tu premio a $0.00';
+          }
+        } else {
+          const faltan = META_SELLOS - s;
+          if (textoEstado) {
+            textoEstado.innerHTML = `Cada pedido que envías desde este celular suma <strong>1 sello automático</strong> (válido en órdenes desde $${MINIMO_PARA_SELLO.toFixed(2)}). Te faltan <strong>${faltan} ${faltan === 1 ? 'pedido' : 'pedidos'}</strong> para tu bebida gratis.`;
+          }
+          if (selectPremio) selectPremio.classList.add('hidden');
+          if (btnCanjear) btnCanjear.classList.add('hidden');
+          if (hintSello) {
+            hintSello.textContent = s === 0
+              ? '✨ Envía tu pedido hoy para ganar tu 1.er sello'
+              : `🔥 ¡Vas súper bien! Llevas ${s}/${META_SELLOS} sellos`;
+          }
+        }
+      }
+
+      document.getElementById('btnCanjearPremio')?.addEventListener('click', () => {
+        if (estadoSellos.sellos < META_SELLOS || tienePremioEnCarrito()) return;
+        const selectPremio = document.getElementById('selectPremioSello');
+        const nombrePremio = selectPremio ? selectPremio.value : 'Café Americano 12 oz (Premio 5 Sellos)';
+
+        carrito.push({
+          nombre: nombrePremio,
+          marca: 'Club Sellos',
+          prepTipo: 'listo',
+          prepEtiqueta: '🎁 Premio 5 Sellos',
+          detalle: 'Canje tarjeta de fidelidad (5/5 sellos)',
+          precioUnitario: 0,
+          cantidad: 1,
+          esPremioSello: true
+        });
+
+        setEstado('🎉 ¡Bebida gratis agregada a tu orden!');
+        renderTarjetaSellos();
+        renderCarrito();
+      });
 
       const PRODUCTOS = [
         {
@@ -657,6 +860,7 @@
           const detalle = `${opcion.label}${saborTexto}${shotTexto}${nota ? ` (${nota})` : ''}`;
 
           const existente = carrito.find((item) =>
+            !item.esPremioSello &&
             item.nombre === prod.nombre &&
             item.detalle === detalle &&
             item.prepEtiqueta === prod.prepEtiqueta
@@ -672,7 +876,8 @@
               prepEtiqueta: prod.prepEtiqueta,
               detalle,
               precioUnitario,
-              cantidad: 1
+              cantidad: 1,
+              esPremioSello: false
             });
           }
 
@@ -687,11 +892,39 @@
 
       function cambiarCantidad(index, delta) {
         if (!carrito[index]) return;
+        if (carrito[index].esPremioSello && delta > 0) return;
         carrito[index].cantidad += delta;
         if (carrito[index].cantidad <= 0) {
           carrito.splice(index, 1);
         }
+        renderTarjetaSellos();
         renderCarrito();
+      }
+
+      function actualizarAvisoSelloCarrito(subtotal) {
+        const lbl = document.getElementById('lblProgresoSelloCarrito');
+        const miniPill = document.getElementById('miniPillSellos');
+        if (!lbl) return;
+
+        const s = estadoSellos.sellos;
+        if (miniPill) miniPill.textContent = `${s}/${META_SELLOS}`;
+
+        if (s >= META_SELLOS) {
+          lbl.textContent = tienePremioEnCarrito()
+            ? '🎁 ¡Tu bebida gratis por 5 sellos va incluida en esta orden!'
+            : '🎉 ¡Tienes 5/5 sellos! Agrega tu bebida gratis arriba antes de enviar.';
+          return;
+        }
+
+        if (subtotal >= MINIMO_PARA_SELLO) {
+          const nuevoConteo = s + 1;
+          lbl.textContent = nuevoConteo >= META_SELLOS
+            ? '🔥 ¡Con esta orden completas 5/5 sellos y desbloqueas tu bebida gratis!'
+            : `✅ Esta orden suma +1 sello (quedarás en ${nuevoConteo}/${META_SELLOS} sellos)`;
+        } else {
+          const falta = Math.max(0, MINIMO_PARA_SELLO - subtotal).toFixed(2);
+          lbl.textContent = `🎟️ Agrega $${falta} más para ganar +1 sello con esta orden`;
+        }
       }
 
       function renderCarrito() {
@@ -712,6 +945,7 @@
           if (lblDel) lblDel.textContent = '$0.00';
           totalEl.textContent = '$0.00';
           if (badgeMovil) badgeMovil.textContent = '0 · $0.00';
+          actualizarAvisoSelloCarrito(0);
           return;
         }
 
@@ -722,24 +956,28 @@
           const subItem = item.precioUnitario * item.cantidad;
           subtotal += subItem;
           totalUnidades += item.cantidad;
-          const prepBadgeColor = item.prepTipo === 'listo'
-            ? 'text-cyan-200 bg-cyan-950/75 border-cyan-600/40'
-            : 'text-amber-200 bg-amber-950/75 border-amber-600/40';
+          const prepBadgeColor = item.esPremioSello
+            ? 'text-zinc-950 bg-amber-400 border-amber-200'
+            : item.prepTipo === 'listo'
+              ? 'text-cyan-200 bg-cyan-950/75 border-cyan-600/40'
+              : 'text-amber-200 bg-amber-950/75 border-amber-600/40';
 
           return `
-            <div class="bg-[#071810]/90 border border-emerald-300/15 rounded-xl p-3 flex items-start justify-between gap-2 text-xs">
+            <div class="bg-[#071810]/90 border ${item.esPremioSello ? 'border-amber-400/50' : 'border-emerald-300/15'} rounded-xl p-3 flex items-start justify-between gap-2 text-xs">
               <div class="min-w-0">
                 <div class="flex items-center gap-1.5 flex-wrap mb-0.5">
                   <span class="font-bold text-white">${item.nombre}</span>
                   <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded border ${prepBadgeColor}">${item.prepEtiqueta}</span>
                 </div>
                 <p class="text-emerald-100/70 break-words">${item.detalle}</p>
-                <p class="text-emerald-300 font-bold mt-1">$${subItem.toFixed(2)} <span class="text-emerald-100/50 font-normal">($${item.precioUnitario.toFixed(2)} c/u)</span></p>
+                <p class="${item.esPremioSello ? 'text-amber-300' : 'text-emerald-300'} font-bold mt-1">
+                  ${item.esPremioSello ? 'GRATIS ($0.00)' : `$${subItem.toFixed(2)} <span class="text-emerald-100/50 font-normal">($${item.precioUnitario.toFixed(2)} c/u)</span>`}
+                </p>
               </div>
               <div class="flex items-center gap-1 shrink-0">
                 <button type="button" data-idx="${idx}" data-delta="-1" class="btn-qty w-6 h-6 rounded-lg bg-[#0d281a] hover:bg-[#153b27] text-white font-bold border border-emerald-300/15">-</button>
                 <span class="w-5 text-center font-bold text-white">${item.cantidad}</span>
-                <button type="button" data-idx="${idx}" data-delta="1" class="btn-qty w-6 h-6 rounded-lg bg-[#0d281a] hover:bg-[#153b27] text-white font-bold border border-emerald-300/15">+</button>
+                ${item.esPremioSello ? '' : `<button type="button" data-idx="${idx}" data-delta="1" class="btn-qty w-6 h-6 rounded-lg bg-[#0d281a] hover:bg-[#153b27] text-white font-bold border border-emerald-300/15">+</button>`}
               </div>
             </div>
           `;
@@ -757,6 +995,7 @@
         }
         totalEl.textContent = `$${total.toFixed(2)}`;
         if (badgeMovil) badgeMovil.textContent = `${totalUnidades} · $${total.toFixed(2)}`;
+        actualizarAvisoSelloCarrito(subtotal);
 
         cont.querySelectorAll('.btn-qty').forEach((btn) => {
           btn.addEventListener('click', () => {
@@ -767,7 +1006,7 @@
         });
       }
 
-      function construirResumen() {
+      function construirResumen(infoSelloProyectado = null) {
         const domicilio = esDomicilio();
         const nombre = document.getElementById('cliNombre')?.value.trim() || '';
         const telefono = document.getElementById('cliTelefono')?.value.trim() || '';
@@ -783,6 +1022,9 @@
         const total = subtotal + delivery.monto;
 
         const lineasItems = carrito.map((item) => {
+          if (item.esPremioSello) {
+            return `• 1x ${item.nombre} [CANJE 5 SELLOS] — GRATIS ($0.00)`;
+          }
           const sub = (item.precioUnitario * item.cantidad).toFixed(2);
           return `• ${item.cantidad}x ${item.nombre} (${item.detalle}) [${item.prepEtiqueta}] — $${sub}`;
         });
@@ -822,6 +1064,17 @@
           domicilio ? `Subtotal: $${subtotal.toFixed(2)}` : null,
           domicilio ? `Delivery: ${delivery.monto === 0 ? 'GRATIS' : `$${delivery.monto.toFixed(2)}`}` : null,
           `*Total estimado: $${total.toFixed(2)}*`,
+          (() => {
+            if (infoSelloProyectado) return infoSelloProyectado;
+            if (tienePremioEnCarrito()) {
+              return `🎁 Club Sellos: Canjeando premio 5/5 sellos (Código: ${estadoSellos.ultimoCodigo || generarCodigoVerificacion(5, estadoSellos.totalPedidos + 1)})`;
+            }
+            if (subtotal >= MINIMO_PARA_SELLO) {
+              const prox = Math.min(META_SELLOS, estadoSellos.sellos + 1);
+              return `🎟️ Club Sellos: Suma +1 sello (${prox}/${META_SELLOS})`;
+            }
+            return null;
+          })(),
           notas ? `Notas: ${notas}` : null,
           domicilio ? null : 'Ubicación retiro (Waze): https://waze.com/ul/hd1mrunz69'
         ].filter(Boolean).join('\n');
@@ -937,6 +1190,7 @@
       // Vaciar carrito
       document.getElementById('btnLimpiarCarrito')?.addEventListener('click', () => {
         carrito = [];
+        renderTarjetaSellos();
         renderCarrito();
         setEstado('Pedido vaciado.');
       });
@@ -991,13 +1245,44 @@
           return;
         }
 
-        const mensaje = encodeURIComponent(construirResumen());
+        const subtotal = carrito.reduce((acc, item) => acc + item.precioUnitario * item.cantidad, 0);
+        const canjeandoPremio = tienePremioEnCarrito();
+        let lineaFidelidad = null;
+
+        if (canjeandoPremio) {
+          const nuevoTotalPedidos = estadoSellos.totalPedidos + 1;
+          const codigo = generarCodigoVerificacion(5, nuevoTotalPedidos);
+          lineaFidelidad = `🎁 Club Sellos: Canjeando bebida gratis (5/5 sellos) · Código: ${codigo}`;
+          estadoSellos = {
+            sellos: 0,
+            totalPedidos: nuevoTotalPedidos,
+            ultimoCodigo: codigo
+          };
+          guardarEstadoSellos(estadoSellos);
+          carrito = carrito.filter((i) => !i.esPremioSello);
+        } else if (subtotal >= MINIMO_PARA_SELLO) {
+          const nuevoTotalPedidos = estadoSellos.totalPedidos + 1;
+          const nuevosSellos = Math.min(META_SELLOS, estadoSellos.sellos + 1);
+          const codigo = generarCodigoVerificacion(nuevosSellos, nuevoTotalPedidos);
+          lineaFidelidad = `🎟️ Club Sellos: Sello ${nuevosSellos}/${META_SELLOS} registrado · Código: ${codigo}`;
+          estadoSellos = {
+            sellos: nuevosSellos,
+            totalPedidos: nuevoTotalPedidos,
+            ultimoCodigo: codigo
+          };
+          guardarEstadoSellos(estadoSellos);
+        }
+
+        const mensaje = encodeURIComponent(construirResumen(lineaFidelidad));
         const url = `https://wa.me/${WHATSAPP_NUMERO}?text=${mensaje}`;
+        renderTarjetaSellos();
+        renderCarrito();
         window.open(url, '_blank', 'noopener,noreferrer');
-        setEstado('Abriendo WhatsApp con tu pedido listo...');
+        setEstado('Abriendo WhatsApp con tu pedido y tus sellos actualizados...');
       });
 
       actualizarModoEntregaUI();
+      renderTarjetaSellos();
       renderMenu();
       renderCarrito();
     })();
